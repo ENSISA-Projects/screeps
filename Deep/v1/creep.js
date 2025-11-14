@@ -1,14 +1,37 @@
-// creep.js
+/******************************************************************************
+ *  creep.js — Episodic Q-learning for harvester and upgrader roles (Deep v1)
+ *  --------------------------------------------------------------------------
+ *  This module implements Q-learning at the individual creep level, designed
+ *  to work with the Deep Q-Learning (DQN) environment. Each creep learns
+ *  its own policy through episodic updates.
+ *
+ *  Supported roles & action sets:
+ *    • Harvester: ["HARVEST", "TRANSFER"]
+ *    • Upgrader:  ["WITHDRAW", "UPGRADE"]
+ *
+ *  State representation (4-bit):
+ *    [hasEnergy, canWork, nearSource, nearTarget]
+ *
+ *  Learning process:
+ *    1. Creeps select actions using ε-greedy policy
+ *    2. Execute actions and compute rewards
+ *    3. Store state transitions in episode buffer
+ *    4. After EPISODE_LENGTH steps, perform batch Q-learning update
+ *    5. Decay epsilon for less exploration over time
+ ******************************************************************************/
+
 const brainLogic = require("creep.brain");
 
 const HARVESTER_ACTIONS = ["HARVEST", "TRANSFER"];
 const UPGRADER_ACTIONS = ["WITHDRAW", "UPGRADE"];
-const EPISODE_LENGTH = 10;
+const EPISODE_LENGTH = 10; // Number of steps per learning episode
 
+// Helper: Find the nearest active energy source
 function findSource(creep) {
   return creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
 }
 
+// Helper: Find structure to deposit energy (spawns, extensions, containers, storage)
 function findDepositTarget(creep) {
   return creep.pos.findClosestByPath(FIND_STRUCTURES, {
     filter: (s) =>
@@ -21,6 +44,7 @@ function findDepositTarget(creep) {
   });
 }
 
+// Helper: Find structure to withdraw energy from
 function findWithdrawSource(creep) {
   return creep.pos.findClosestByPath(FIND_STRUCTURES, {
     filter: (s) =>
@@ -33,34 +57,44 @@ function findWithdrawSource(creep) {
   });
 }
 
+// Helper: Get the room controller
 function findController(creep) {
   return creep.room.controller;
 }
 
+// Reward shaping: Context-sensitive rewards based on action success
 function computeReward(creep, action, did, prevState, currentState) {
-  let reward = did ? 1 : -1;
+  let reward = did ? 1 : -1; // Base reward for action success/failure
 
   if (action === "HARVEST") {
+    // Bonus for successfully harvesting energy
     const prevEnergy = parseInt(prevState.charAt(0));
     const currEnergy = parseInt(currentState.charAt(0));
     if (currEnergy > prevEnergy) reward += 1;
 
+    // Penalty for trying to harvest when already full
     if (prevEnergy === 1 && action === "HARVEST") reward -= 2;
   } else if (action === "TRANSFER") {
+    // Bonus for successful energy transfer
     const prevEnergy = parseInt(prevState.charAt(0));
     const currEnergy = parseInt(currentState.charAt(0));
     if (prevEnergy === 1 && currEnergy === 0) reward += 2;
 
+    // Penalty for trying to transfer when empty
     if (prevEnergy === 0 && action === "TRANSFER") reward -= 2;
   } else if (action === "WITHDRAW") {
+    // Bonus for successfully withdrawing energy
     const prevEnergy = parseInt(prevState.charAt(0));
     const currEnergy = parseInt(currentState.charAt(0));
     if (prevEnergy === 0 && currEnergy === 1) reward += 2;
 
+    // Penalty for trying to withdraw when already full
     if (prevEnergy === 1 && action === "WITHDRAW") reward -= 2;
   } else if (action === "UPGRADE") {
+    // Bonus for successfully upgrading controller
     if (did) reward += 1;
 
+    // Penalty for trying to upgrade without energy
     const energy = parseInt(currentState.charAt(0));
     if (energy === 0 && action === "UPGRADE") reward -= 2;
   }
@@ -68,6 +102,7 @@ function computeReward(creep, action, did, prevState, currentState) {
   return reward;
 }
 
+// State encoder: Convert creep context into 4-bit binary string
 function creepState(creep) {
   const hasEnergy = creep.store.getUsedCapacity(RESOURCE_ENERGY) > 0 ? 1 : 0;
   const canWork = creep.getActiveBodyparts(WORK) > 0 ? 1 : 0;
@@ -85,21 +120,24 @@ function creepState(creep) {
   return `${hasEnergy}${canWork}${nearSource}${nearTarget}`;
 }
 
+// Main creep execution logic
 module.exports.run = function (creep) {
   const role = creep.memory.role;
   const actions = role === "harvester" ? HARVESTER_ACTIONS : UPGRADER_ACTIONS;
 
+  // Initialize brain (Q-table) if not present
   if (!creep.memory.brain) {
     creep.memory.brain = {
-      q: {},
-      alpha: 0.2,
-      gamma: 0.9,
-      epsilon: 0.5,
-      minEpsilon: 0.1,
-      epsilonDecay: 0.999,
+      q: {},              // Q-table: state-action pairs → values
+      alpha: 0.2,         // Learning rate
+      gamma: 0.9,         // Discount factor
+      epsilon: 0.5,       // Exploration rate
+      minEpsilon: 0.1,    // Minimum exploration
+      epsilonDecay: 0.999 // Epsilon decay rate
     };
   }
 
+  // Initialize episode buffer if not present
   if (!creep.memory.episode) {
     creep.memory.episode = {
       states: [],
@@ -109,11 +147,12 @@ module.exports.run = function (creep) {
     };
   }
 
+  // Encode current and previous states
   const currentState = creepState(creep);
-
   const prevState = creep.memory.prevState || currentState;
   creep.memory.prevState = currentState;
 
+  // Check if current action is complete
   const freeCap = creep.store.getFreeCapacity(RESOURCE_ENERGY);
   const usedEnergy = creep.store.getUsedCapacity(RESOURCE_ENERGY);
   let doneHarvest = false,
@@ -125,6 +164,7 @@ module.exports.run = function (creep) {
   if (actions.includes("WITHDRAW")) doneWithdraw = usedEnergy > 0;
   if (actions.includes("UPGRADE")) doneUpgrade = usedEnergy === 0;
 
+  // Select or maintain current action
   let action = creep.memory.currentAction;
   const isDone =
     (action === "HARVEST" && doneHarvest) ||
@@ -132,6 +172,7 @@ module.exports.run = function (creep) {
     (action === "WITHDRAW" && doneWithdraw) ||
     (action === "UPGRADE" && doneUpgrade);
 
+  // Choose new action if current one is done or not set
   if (!action || isDone) {
     creep.memory.episode.states[creep.memory.episode.step] = currentState;
 
@@ -145,6 +186,7 @@ module.exports.run = function (creep) {
     creep.memory.lastAction = action;
   }
 
+  // Execute the selected action
   let did = false;
   if (action === "HARVEST") {
     if (freeCap > 0 && creep.getActiveBodyparts(WORK) > 0) {
@@ -188,9 +230,11 @@ module.exports.run = function (creep) {
     }
   }
 
+  // Compute reward and record the step
   const reward = computeReward(creep, action, did, prevState, currentState);
   const episodeComplete = recordStep(creep, action, reward);
 
+  // Learn from episode when complete
   if (episodeComplete) {
     learnEpisode(creep, actions);
   }
@@ -199,6 +243,7 @@ module.exports.run = function (creep) {
   return did;
 };
 
+// Record a single step in the episode buffer
 function recordStep(creep, action, reward) {
   const episode = creep.memory.episode;
   const step = episode.step;
@@ -210,6 +255,7 @@ function recordStep(creep, action, reward) {
   return episode.step >= EPISODE_LENGTH;
 }
 
+// Add bonus reward to the last recorded action
 function recordReward(creep, action, reward) {
   const episode = creep.memory.episode;
   const lastIdx = Math.max(0, episode.step - 1);
@@ -219,21 +265,26 @@ function recordReward(creep, action, reward) {
   }
 }
 
+// Perform episodic learning: Update Q-values for all steps in the episode
 function learnEpisode(creep, actions) {
   const brain = creep.memory.brain;
   const episode = creep.memory.episode;
   const currentState = creepState(creep);
 
+  // Backward pass through the episode for Q-learning updates
   for (let i = episode.step - 1; i >= 0; i--) {
     const s = episode.states[i];
     const a = episode.actions[i];
     const r = episode.rewards[i];
 
+    // Determine next state
     const s2 = i === episode.step - 1 ? currentState : episode.states[i + 1];
 
+    // Standard Q-learning update
     brainLogic.learn(s, a, r, s2, actions, brain);
   }
 
+  // Reset episode buffer
   creep.memory.episode = {
     states: [],
     actions: [],
@@ -241,6 +292,7 @@ function learnEpisode(creep, actions) {
     step: 0,
   };
 
+  // Track statistics for monitoring
   if (!Memory.creepStats) Memory.creepStats = {};
   if (!Memory.creepStats[creep.memory.role]) {
     Memory.creepStats[creep.memory.role] = {
@@ -258,6 +310,7 @@ function learnEpisode(creep, actions) {
   stats.recentRewards.push(totalReward);
   if (stats.recentRewards.length > 20) stats.recentRewards.shift();
 
+  // Adaptive exploration: Increase epsilon if performance degrades
   if (stats.episodes % 10 === 0 && stats.recentRewards.length >= 5) {
     const avgReward = _.sum(stats.recentRewards) / stats.recentRewards.length;
 
@@ -266,13 +319,13 @@ function learnEpisode(creep, actions) {
       console.log(
         `[CREEP:${
           creep.memory.role
-        }] Augmentation exploration ε=${brain.epsilon.toFixed(2)}`
+        }] Increasing exploration ε=${brain.epsilon.toFixed(2)}`
       );
     }
 
     console.log(
-      `[CREEP:${creep.memory.role}] ${stats.episodes} épisodes | ` +
-        `Reward Moy: ${avgReward.toFixed(2)} | ε: ${brain.epsilon.toFixed(
+      `[CREEP:${creep.memory.role}] ${stats.episodes} episodes | ` +
+        `Avg Reward: ${avgReward.toFixed(2)} | ε: ${brain.epsilon.toFixed(
           2
         )} | ` +
         `|Q|: ${Object.keys(brain.q).length}`

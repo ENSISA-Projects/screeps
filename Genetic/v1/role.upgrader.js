@@ -1,6 +1,17 @@
+/******************************************************************************
+ *  role.upgrader.js — Controller upgrader for GA implementation
+ *  -------------------------------------------------------------
+ *  Upgrader role for the Genetic Algorithm version:
+ *    • Withdraw energy from spawn/extensions/containers/storage when empty
+ *    • Continuously upgrade the controller until energy depleted
+ *
+ *  Works with the GA-evolved spawn policies to balance upgraders with
+ *  harvesters for optimal controller level progression.
+ ******************************************************************************/
+
 module.exports = {
   run(creep) {
-    // If empty collect energy
+    // Phase 1: Refill energy if empty
     if (creep.store[RESOURCE_ENERGY] === 0) {
       const source = creep.pos.findClosestByPath(FIND_STRUCTURES, {
         filter: (s) =>
@@ -20,7 +31,7 @@ module.exports = {
       return;
     }
 
-    // If not empty upgrade the controller
+    // Phase 2: Upgrade the controller
     const ctrl = creep.room.controller;
     if (ctrl && creep.upgradeController(ctrl) === ERR_NOT_IN_RANGE) {
       creep.moveTo(ctrl, { visualizePathStyle: { stroke: "#ffffff" } });

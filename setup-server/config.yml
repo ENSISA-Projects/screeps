@@ -1,27 +1,63 @@
+#===============================================================================
+# config.yml — Screeps Private Server Configuration
+#===============================================================================
+# This configuration file sets up a private Screeps server using Docker
+# and screeps-launcher. It enables automated training and testing of AI bots.
+#
+# Key Features:
+#   • MongoDB and Redis for data storage
+#   • Authentication and admin utilities mods
+#   • Configurable tick rate for faster/slower simulation
+#   • CLI access on port 21026 for debugging and room resets
+#
+# Setup Instructions:
+#   1. Replace XXXXXXXXXXXXXXX with your Steam API key
+#   2. Run: sudo docker compose up -d
+#   3. Access CLI: sudo docker compose exec screeps screeps-launcher cli
+#===============================================================================
+
+# Steam API key for authentication (required)
+# Get your key from: https://steamcommunity.com/dev/apikey
 steamKey: XXXXXXXXXXXXXXX
+
+# Environment variables for server components
 env:
   shared:
-    MONGO_HOST: mongo
-    REDIS_HOST: redis
-version: latest
-mods:
-  - screepsmod-mongo
-  - screepsmod-auth
-  - screepsmod-admin-utils
+    MONGO_HOST: mongo    # MongoDB service hostname
+    REDIS_HOST: redis    # Redis service hostname
 
+# Server version (latest = most recent stable)
+version: latest
+
+# Installed mods for enhanced functionality
+mods:
+  - screepsmod-mongo          # MongoDB database integration
+  - screepsmod-auth           # Authentication system
+  - screepsmod-admin-utils    # Administrative utilities
+
+# Example bot configurations (optional)
 bots:
   simplebot: "screepsbot-zeswarm"
-  overmind: "./bots/overmind/dist"  # Linux path, not Windows
+  overmind: "./bots/overmind/dist"  # Path to Overmind bot
+
+# Additional NPM packages
 extraPackages:
-  morgan: "*"
+  morgan: "*"  # HTTP request logger
+
+# Local mods directory
 localMods: ./mods
+
+# Backup configuration
 backup:
   dirs:
     - tests
     - bots/overmind
   files:
     - .screepsrc
+
+# Server game configuration
 serverConfig:
+  # Welcome message shown on login
   welcomeText: |
     <style>.screepsplus h1{ text-align: center; }</style>
     <div class="screepsplus">
@@ -33,9 +69,16 @@ serverConfig:
     <a target="_blank" href="https://www.patreon.com/bePatron?u=6867142"><img src="https://c5.patreon.com/external/logo/become_a_patron_button.png"></a>
     </div>
     </div>
+  
+  # Game constants (optional overrides)
   constants:
     TEST_CONSTANT: 123
+  
+  # Tick rate in milliseconds (1000 = 1 second per tick)
+  # Lower values = faster simulation (useful for training)
   tickRate: 1000
+
+# CLI configuration for remote administration
 cli:
-  host: 0.0.0.0
-  port: 21026
+  host: 0.0.0.0  # Listen on all interfaces
+  port: 21026    # CLI access port
